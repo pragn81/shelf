@@ -90,6 +90,15 @@ class StoreTest(ShelfTestCase):
         for record in data["books"]:
             self.assertEqual(set(record), FIELDS_BY_VERSION[3])
 
+    def test_the_2_to_3_migration_adds_empty_tags_without_touching_the_input(self):
+        record = {name: None for name in FIELDS_BY_VERSION[2]}
+
+        migrated = MIGRATIONS[2]([record])
+
+        self.assertEqual(migrated, [{**record, "tags": []}])
+        self.assertNotIn("tags", record)
+        self.assertEqual(set(migrated[0]), FIELDS_BY_VERSION[3])
+
     def test_a_v1_file_loads_with_empty_tags(self):
         self.shelf_path.write_text(V1_FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
 
