@@ -7,6 +7,10 @@ from datetime import datetime, timezone
 
 STATUSES = ("to-read", "reading", "done")
 
+# The version of the shelf file format. Bump it whenever the stored shape of a
+# Book changes, and add a migration for the previous version in shelf/store.py.
+SCHEMA_VERSION = 2
+
 
 def now() -> str:
     """The current time as an ISO 8601 timestamp in UTC, to the second."""
