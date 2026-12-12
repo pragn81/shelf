@@ -24,6 +24,7 @@ _V1_FIELDS = {"id", "title", "author", "status", "added_at", "finished_at"}
 FIELDS_BY_VERSION = {
     1: _V1_FIELDS,
     2: _V1_FIELDS,
+    3: _V1_FIELDS | {"tags"},
 }
 
 
@@ -64,6 +65,47 @@ class StoreTest(ShelfTestCase):
     def test_every_version_has_fields_and_a_migration_to_the_next(self):
         self.assertEqual(set(FIELDS_BY_VERSION), set(range(1, SCHEMA_VERSION + 1)))
         self.assertEqual(set(MIGRATIONS), set(range(1, SCHEMA_VERSION)))
+
+    def test_a_v2_file_loads_with_empty_tags_and_is_saved_as_v3(self):
+        v2_book = {
+            "id": 1,
+            "title": "Dune",
+            "author": "Frank Herbert",
+            "status": "to-read",
+            "added_at": "2026-01-01T00:00:00+00:00",
+            "finished_at": None,
+        }
+        self.assertEqual(set(v2_book), FIELDS_BY_VERSION[2])
+        self.shelf_path.write_text(
+            json.dumps({"version": 2, "books": [v2_book]}), encoding="utf-8"
+        )
+
+        books = self.store.load()
+        self.assertEqual(books[0].tags, [])
+
+        self.store.add("Kindred", "Octavia E. Butler", tags=["sci-fi"])
+        data = json.loads(self.shelf_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["version"], 3)
+        self.assertEqual([b["tags"] for b in data["books"]], [[], ["sci-fi"]])
+        for record in data["books"]:
+            self.assertEqual(set(record), FIELDS_BY_VERSION[3])
+
+    def test_the_2_to_3_migration_adds_empty_tags_without_touching_the_input(self):
+        record = {name: None for name in FIELDS_BY_VERSION[2]}
+
+        migrated = MIGRATIONS[2]([record])
+
+        self.assertEqual(migrated, [{**record, "tags": []}])
+        self.assertNotIn("tags", record)
+        self.assertEqual(set(migrated[0]), FIELDS_BY_VERSION[3])
+
+    def test_a_v1_file_loads_with_empty_tags(self):
+        self.shelf_path.write_text(V1_FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
+
+        books = self.store.load()
+
+        self.assertTrue(books)
+        self.assertTrue(all(book.tags == [] for book in books))
 
     def test_a_v1_file_has_the_v1_fields(self):
         records = json.loads(V1_FIXTURE.read_text(encoding="utf-8"))
@@ -185,7 +227,7 @@ class VersionOneFileTest(ShelfTestCase):
         self.assertEqual([book.id for book in books], [1, 2, 3])
         self.assertEqual(self.shelf_path.read_bytes(), self.v1_bytes)
 
-    def test_the_first_save_after_loading_v1_writes_version_2(self):
+    def test_the_first_save_after_loading_v1_writes_the_current_version(self):
         books = self.store.load()
 
         self.store.save(books)
@@ -193,5 +235,7 @@ class VersionOneFileTest(ShelfTestCase):
         data = json.loads(self.shelf_path.read_text(encoding="utf-8"))
         self.assertIsInstance(data, dict)
         self.assertEqual(set(data), {"version", "books"})
-        self.assertEqual(data["version"], 2)
-        self.assertEqual(data["books"], json.loads(self.v1_bytes))
+        self.assertEqual(data["version"], SCHEMA_VERSION)
+        self.assertEqual(
+            data["books"], [{**record, "tags": []} for record in json.loads(self.v1_bytes)]
+        )
