@@ -1,17 +1,23 @@
 """Reading and writing the shelf file.
 
 The shelf is one JSON file: ``~/.shelf.json``, or the file named by the
-``SHELF_PATH`` environment variable. The file is a JSON list with one object
-per book (see ``Book.to_dict``).
+``SHELF_PATH`` environment variable. Since version 2 the file is a JSON object,
+``{"version": 2, "books": [...]}``, with one object per book in ``books`` (see
+``Book.to_dict``). Version 1 files are a bare JSON list; they still load, and
+the first save after loading one writes the current version.
+
+To add a version: bump ``SCHEMA_VERSION`` and add a ``MIGRATIONS`` entry that
+turns the previous version's records into the new version's records.
 """
 
 from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 
-from shelf.models import Book
+from shelf.models import SCHEMA_VERSION, Book
 
 PATH_VARIABLE = "SHELF_PATH"
 
@@ -23,6 +29,36 @@ class ShelfError(Exception):
 class BookNotFound(ShelfError):
     def __init__(self, book_id: int) -> None:
         super().__init__(f"no book with id {book_id}")
+
+
+class UnsupportedVersion(ShelfError):
+    def __init__(self, version: object) -> None:
+        super().__init__(f"unsupported shelf file version {version}")
+
+
+# MIGRATIONS[n] turns the records of a version n file into version n + 1 records.
+# Every version from 1 up to SCHEMA_VERSION - 1 needs an entry.
+MIGRATIONS: dict[int, Callable[[list[dict]], list[dict]]] = {
+    1: lambda records: records,  # 1 -> 2: the books are unchanged; only the wrapper is new
+}
+
+
+def parse(data: object) -> list[dict]:
+    """The book records of a decoded shelf file, migrated to SCHEMA_VERSION."""
+    if isinstance(data, list):
+        version, records = 1, data
+    elif isinstance(data, dict):
+        version, records = data.get("version"), data.get("books")
+        if type(version) is not int or not 2 <= version <= SCHEMA_VERSION:
+            raise UnsupportedVersion(version)
+    else:
+        raise ShelfError("invalid shelf file")
+    if not isinstance(records, list):
+        raise ShelfError("invalid shelf file")
+    while version < SCHEMA_VERSION:
+        records = MIGRATIONS[version](records)
+        version += 1
+    return records
 
 
 def default_path() -> Path:
@@ -38,15 +74,15 @@ class Store:
     def load(self) -> list[Book]:
         if not self.path.exists():
             return []
-        records = json.loads(self.path.read_text(encoding="utf-8"))
-        return [Book.from_dict(record) for record in records]
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        return [Book.from_dict(record) for record in parse(data)]
 
     def save(self, books: list[Book]) -> None:
-        records = [book.to_dict() for book in books]
+        data = {"version": SCHEMA_VERSION, "books": [book.to_dict() for book in books]}
         # Write a temporary file and swap it in, so an interrupted save
         # never leaves a half-written shelf behind.
         temporary = self.path.with_name(self.path.name + ".tmp")
-        temporary.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+        temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.path)
 
     def add(self, title: str, author: str, status: str = "to-read") -> Book:
