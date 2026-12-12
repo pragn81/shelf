@@ -33,7 +33,7 @@ class StoreTest(ShelfTestCase):
 
         self.assertIsInstance(data, list)
         self.assertEqual(
-            set(data[0]), {"id", "title", "author", "status", "added_at", "finished_at"}
+            set(data[0]), {"id", "title", "author", "status", "added_at", "finished_at", "tags"}
         )
 
     def test_finishing_a_book_records_when(self):
