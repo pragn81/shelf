@@ -32,7 +32,7 @@ class BookTagsTest(ShelfTestCase):
         self.assertEqual(book.tags, ["sci-fi", "classics"])
         self.assertEqual(Store(self.shelf_path).load()[0].tags, ["sci-fi", "classics"])
         data = json.loads(self.shelf_path.read_text(encoding="utf-8"))
-        self.assertEqual(data[0]["tags"], ["sci-fi", "classics"])
+        self.assertEqual(data["books"][0]["tags"], ["sci-fi", "classics"])
 
 
 class AddTagCommandTest(ShelfTestCase):
