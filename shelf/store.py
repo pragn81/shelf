@@ -2,7 +2,7 @@
 
 The shelf is one JSON file: ``~/.shelf.json``, or the file named by the
 ``SHELF_PATH`` environment variable. Since version 2 the file is a JSON object,
-``{"version": 2, "books": [...]}``, with one object per book in ``books`` (see
+``{"version": 3, "books": [...]}``, with one object per book in ``books`` (see
 ``Book.to_dict``). Version 1 files are a bare JSON list; they still load, and
 the first save after loading one writes the current version.
 
@@ -17,7 +17,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
-from shelf.models import SCHEMA_VERSION, Book
+from shelf.models import SCHEMA_VERSION, Book, normalize_tags
 
 PATH_VARIABLE = "SHELF_PATH"
 
@@ -40,6 +40,8 @@ class UnsupportedVersion(ShelfError):
 # Every version from 1 up to SCHEMA_VERSION - 1 needs an entry.
 MIGRATIONS: dict[int, Callable[[list[dict]], list[dict]]] = {
     1: lambda records: records,  # 1 -> 2: the books are unchanged; only the wrapper is new
+    # 2 -> 3: every book gets a ``tags`` list, empty for the books that had none
+    2: lambda records: [{**record, "tags": []} for record in records],
 }
 
 
@@ -85,10 +87,18 @@ class Store:
         temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.path)
 
-    def add(self, title: str, author: str, status: str = "to-read") -> Book:
+    def add(
+        self,
+        title: str,
+        author: str,
+        status: str = "to-read",
+        tags: list[str] | None = None,
+    ) -> Book:
         books = self.load()
         next_id = max((book.id for book in books), default=0) + 1
-        book = Book(id=next_id, title=title, author=author)
+        book = Book(
+            id=next_id, title=title, author=author, tags=normalize_tags(tags or [])
+        )
         book.move_to(status)
         books.append(book)
         self.save(books)
