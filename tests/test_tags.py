@@ -88,6 +88,11 @@ class ListTagCommandTest(ShelfTestCase):
 
         self.assertEqual(result.stdout, "No books with status done and tag x.\n")
 
+    def test_the_tag_excludes_books_that_match_the_status(self):
+        result = self.shelf("list", "--status", "reading", "--tag", "classics")
+
+        self.assertEqual(result.stdout, "No books with status reading and tag classics.\n")
+
     def test_an_empty_filter_tag_is_a_usage_error(self):
         for tag in ("", "  "):
             with self.subTest(tag=tag):
